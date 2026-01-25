@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>TSP Branch & Bound - Refactored</title>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        :root {
+            --bg: #f0f2f5; --panel: #ffffff; --header: #2c3e50;
+            --blue: #3498db; --red: #e74c3c; --green: #2ecc71; --orange: #e67e22;
+        }
+        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        /* Layout */
+        #header { background: var(--header); color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        #main { display: grid; grid-template-columns: 480px 1fr; grid-template-rows: 1fr 240px; flex-grow: 1; gap: 15px; padding: 15px; }
+        .panel { background: var(--panel); border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); overflow: hidden; position: relative; border: 1px solid #dcdfe6; }
+        
+        #map-panel { grid-row: 1; }
+        #log-panel { grid-row: 2; background: #1e1e1e; color: #dcdcdc; font-family: 'Fira Code', 'Consolas', monospace; font-size: 13px; }
+        #tree-panel { grid-column: 2; grid-row: 1 / span 2; }
+        
+        /* Log Styling */
+        .log-entry { padding: 6px 15px; border-bottom: 1px solid #333; line-height: 1.4; border-left: 4px solid transparent; }
+        .log-pop { border-left-color: var(--blue); color: #85d7ff; }
+        .log-prune { border-left-color: var(--red); color: #ff8585; }
+        .log-success { border-left-color: var(--green); color: #a2ff85; background: rgba(46, 204, 113, 0.1); font-weight: bold; }
+        
+        /* Controls */
+        canvas { width: 100%; height: 100%; display: block; }
+        .controls { background: white; padding: 15px 30px; display: flex; gap: 20px; align-items: center; border-top: 1px solid #ddd; }
+        button { padding: 10px 18px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; transition: all 0.2s; }
+        .btn-main { background: var(--blue); color: white; }
+        .btn-side { background: #edf2f7; color: #4a5568; }
+        button:hover { filter: brightness(0.9); transform: translateY(-1px); }
+        input[type="range"] { flex-grow: 1; accent-color: var(--blue); cursor: pointer; }
+        
+        .badge { background: rgba(255,255,255,0.1); padding: 5px 12px; border-radius: 6px; font-size: 0.9em; border: 1px solid rgba(255,255,255,0.2); }
+        .btn-toggle { background: var(--orange); color: white; }
+        .btn-toggle.active { background: var(--green); }
+    </style>
+</head>
+<body>
+
+<div id="header">
+    <div style="display: flex; align-items: center; gap: 10px;">
+        <span style="font-size: 1.3em; font-weight: 800; letter-spacing: -0.5px;">TSP SOLVER</span>
+        <span style="opacity: 0.5;">| Branch & Bound</span>
+    </div>
+    <div style="display: flex; gap: 15px;">
+        <div class="badge">Current Best: <span id="ui-best" style="color: var(--green); font-weight: bold;">∞</span></div>
+        <div class="badge">Nodes Explored: <span id="ui-count">0</span></div>
+    </div>
+</div>
+
+<div id="main">
+    <div id="map-panel" class="panel"><canvas id="mapCanvas"></canvas></div>
+    <div id="log-panel" class="panel"><div id="log-stream" style="height: 100%; overflow-y: auto;"></div></div>
+    <div id="tree-panel" class="panel"><canvas id="treeCanvas"></canvas></div>
+</div>
+
+<div class="controls">
+    <button id="ctrl-play" class="btn-main">Play Visualizer</button>
+    <button id="ctrl-prev" class="btn-side">Previous</button>
+    <button id="ctrl-next" class="btn-side">Next Step</button>
+    <button id="ctrl-mode" class="btn-toggle">DFS</button>
+    <input type="range" id="ctrl-slider" value="0">
+    <span id="ui-step" style="font-weight: bold; min-width: 80px; text-align: right;">0 / 0</span>
+</div>
+
+<script>
+/** * CONFIGURATION & DATA 
+ */
+const DATA = {
+    cities: ["A", "B", "C", "D", "E"],
+    coords: { "A": [80, 50], "B": [240, 70], "C": [250, 230], "D": [130, 280], "E": [40, 180] },
+    edges: [
+        ["A","B",100], ["B","C",50], ["C","D",100], ["D","E",50], ["E","A",75],
+        ["A","C",125], ["C","E",125], ["E","B",125], ["B","D",75], ["D","A",100]
+    ]
+};
+
+/**
+ * CORE LOGIC ENGINE
+ */
+class TSPSolver {
+    constructor() {
+        this.adj = this._initMatrix();
+        this.history = [];
+        this.mode = 'DFS'; // 'DFS' or 'BFS'
+    }
+
+    _initMatrix() {
+        const matrix = {};
+        DATA.cities.forEach(u => {
+            matrix[u] = {};
+            DATA.cities.forEach(v => matrix[u][v] = u === v ? 0 : Infinity);
+        });
+        DATA.edges.forEach(([u, v, w]) => { matrix[u][v] = matrix[v][u] = w; });
+        return matrix;
+    }
+
+    // Simple Lower Bound: current cost + estimated min remaining
+    calculateBound(path, cost) {
+        const unvisited = DATA.cities.filter(c => !path.includes(c));
+        if (unvisited.length === 0) return cost + this.adj[path[path.length - 1]]["A"];
+        
+        let lb = cost;
+        // 1. Min edge to leave current city
+        lb += Math.min(...unvisited.map(v => this.adj[path[path.length - 1]][v]));
+        // 2. Min edges for unvisited cities
+        unvisited.forEach(u => {
+            const possible = DATA.cities.filter(v => v !== u);
+            lb += Math.min(...possible.map(v => this.adj[u][v]));
+        });
+        return lb;
+    }
+
+    run() {
+        this.history = [];
+        let stack = [[["A"], 0]];
+        let bestCost = Infinity;
+        let bestPath = [];
+        let treeEdges = [];
+        let treeWeights = {};
+
+        while (stack.length > 0) {
+            // Use pop() for DFS, shift() for BFS
+            const [path, cost] = this.mode === 'DFS' ? stack.pop() : stack.shift();
+            const curr = path[path.length - 1];
+            const lb = this.calculateBound(path, cost);
+            const pathId = path.join("");
+
+            const log = (msg, type) => {
+                this.history.push({
+                    path: [...path], cost, lb, bestCost, 
+                    bestPath: [...bestPath], type, status: msg,
+                    treeEdges: [...treeEdges], treeWeights: {...treeWeights}
+                });
+            };
+
+            // Pruning Logic
+            if (lb >= bestCost) {
+                log(`PRUNED: Branch ${pathId} cannot beat ${bestCost}`, "prune");
+                continue;
+            }
+
+            // Completion Logic (Hamiltonian Cycle)
+            if (path.length === DATA.cities.length) {
+                const returnCost = this.adj[curr]["A"];
+                const total = cost + returnCost;
+                if (total < bestCost) {
+                    bestCost = total;
+                    bestPath = [...path, "A"];
+                    log(`NEW BEST: Path found with cost ${total}`, "success");
+                } else {
+                    log(`TOUR: Path ${pathId}A (Cost ${total}) is suboptimal`, "pop");
+                }
+                continue;
+            }
+
+            // Expansion
+            log(`EXPLORE: Expanding node ${curr}`, "pop");
+            const neighbors = DATA.cities.filter(c => !path.includes(c)).reverse();
+            neighbors.forEach(next => {
+                const weight = this.adj[curr][next];
+                const childId = pathId + next;
+                treeEdges.push([pathId, childId]);
+                treeWeights[pathId + "_" + childId] = weight;
+                stack.push([[...path, next], cost + weight]);
+            });
+        }
+    }
+}
+
+/**
+ * CANVAS RENDERING ENGINE
+ */
+class Visualizer {
+    constructor() {
+        this.mCanvas = document.getElementById('mapCanvas');
+        this.tCanvas = document.getElementById('treeCanvas');
+        this.mCtx = this.mCanvas.getContext('2d');
+        this.tCtx = this.tCanvas.getContext('2d');
+    }
+
+    resize() {
+        this.mCanvas.width = this.mCanvas.parentElement.clientWidth;
+        this.mCanvas.height = this.mCanvas.parentElement.clientHeight;
+        this.tCanvas.width = this.tCanvas.parentElement.clientWidth;
+        this.tCanvas.height = this.tCanvas.parentElement.clientHeight;
+    }
+
+    draw(state) {
+        this._drawMap(state);
+        this._drawTree(state);
+    }
+
+    _drawMap(state) {
+        const { mCtx: ctx, mCanvas: cvs } = this;
+        ctx.clearRect(0, 0, cvs.width, cvs.height);
+        
+        const pad = 60;
+        const scale = Math.min((cvs.width - pad*2)/300, (cvs.height - pad*2)/300);
+        const project = (id) => [pad + DATA.coords[id][0] * scale, pad + DATA.coords[id][1] * scale];
+
+        // 1. Static Edges: DARKER & THICKER
+        ctx.setLineDash([]);
+        ctx.strokeStyle = "#94a3b8"; // Darker Slate
+        ctx.lineWidth = 3;           // Thicker base
+        DATA.edges.forEach(([u, v, w]) => {
+            const [x1, y1] = project(u), [x2, y2] = project(v);
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+            
+            // Background for text to make it readable over thick lines
+            ctx.fillStyle = "white";
+            const tx = (x1 + x2)/2, ty = (y1 + y2)/2;
+            ctx.fillRect(tx - 10, ty - 7, 20, 14);
+            ctx.fillStyle = "#475569"; ctx.font = "bold 12px monospace";
+            ctx.textAlign = "center"; ctx.fillText(w, tx, ty + 4);
+        });
+
+        // 2. Best Tour: ULTRA THICK GREEN
+        if (state.bestPath.length) {
+            ctx.strokeStyle = "#2ecc71";
+            ctx.lineWidth = 12; 
+            ctx.lineJoin = "round";
+            ctx.shadowBlur = 10; ctx.shadowColor = "rgba(46, 204, 113, 0.5)";
+            ctx.beginPath();
+            state.bestPath.forEach((u, i) => {
+                const [px, py] = project(u);
+                i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+            ctx.shadowBlur = 0; // Reset shadow
+        }
+
+        // 3. Current Path: ULTRA THICK BLUE/RED
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = state.type === "prune" ? "#c0392b" : "#2980b9";
+        ctx.beginPath();
+        state.path.forEach((u, i) => {
+            const [px, py] = project(u);
+            i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+
+        // 4. Cities: Bolder Borders
+        DATA.cities.forEach(u => {
+            const [x, y] = project(u);
+            const active = state.path.includes(u);
+            ctx.fillStyle = active ? "#1a202c" : "white";
+            ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = "#1a202c"; ctx.lineWidth = 4; ctx.stroke();
+            ctx.fillStyle = active ? "white" : "#1a202c";
+            ctx.font = "bold 15px sans-serif"; ctx.textAlign = "center";
+            ctx.fillText(u, x, y + 6);
+        });
+    }
+
+    _drawTree(state) {
+        const { tCtx: ctx, tCanvas: cvs } = this;
+        ctx.clearRect(0, 0, cvs.width, cvs.height);
+        if (state.treeEdges.length === 0) return;
+
+        const dataMap = { "A": { id: "A", name: "A", children: [] } };
+        state.treeEdges.forEach(([p, c]) => {
+            if (!dataMap[p]) dataMap[p] = { id: p, name: p[p.length-1], children: [] };
+            if (!dataMap[c]) dataMap[c] = { id: c, name: c[c.length-1], children: [] };
+            dataMap[p].children.push(dataMap[c]);
+        });
+
+        const root = d3.hierarchy(dataMap["A"]);
+        const layout = d3.tree().size([cvs.width - 120, cvs.height - 120]);
+        layout(root);
+
+        const bestSet = new Set();
+        for(let i=1; i < state.bestPath.length; i++) bestSet.add(state.bestPath.slice(0, i).join(""));
+
+        // Tree Links: THICKER AND DARKER
+        root.links().forEach(l => {
+            const x1 = l.source.x + 60, y1 = l.source.y + 60;
+            const x2 = l.target.x + 60, y2 = l.target.y + 60;
+            ctx.strokeStyle = "#4a5568"; // Darker gray
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+            
+            const w = state.treeWeights[l.source.data.id + "_" + l.target.data.id];
+            ctx.fillStyle = "#d35400"; ctx.font = "bold 12px sans-serif";
+            ctx.fillText(w, (x1+x2)/2 + 10, (y1+y2)/2);
+        });
+
+        // Tree Nodes
+        root.descendants().forEach(d => {
+            const isCurrent = d.data.id === state.path.join("");
+            const isBest = bestSet.has(d.data.id);
+            ctx.lineWidth = 3;
+            ctx.fillStyle = isCurrent ? (state.type === 'prune' ? '#c0392b' : '#2980b9') : (isBest ? '#27ae60' : '#cbd5e0');
+            ctx.beginPath(); ctx.arc(d.x + 60, d.y + 60, 14, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = "#1a202c"; ctx.stroke();
+            ctx.fillStyle = (isCurrent || isBest) ? "white" : "#1a202c";
+            ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
+            ctx.fillText(d.data.name, d.x + 60, d.y + 64);
+        });
+    }
+}
+
+/**
+ * UI CONTROLLER
+ */
+class Controller {
+    constructor() {
+        this.solver = new TSPSolver();
+        this.viz = new Visualizer();
+        this.index = 0;
+        this.timer = null;
+        this.mode = 'DFS';
+
+        this._bindEvents();
+        this.init();
+    }
+
+    init() {
+        this.solver.mode = this.mode;
+        $('#ctrl-mode').text(this.mode).toggleClass('active', this.mode === 'BFS');
+        this.solver.run();
+        this.viz.resize();
+        this.update();
+    }
+
+    _bindEvents() {
+        $(window).on('resize', () => this.viz.resize());
+        $('#ctrl-play').on('click', () => this.togglePlay());
+        $('#ctrl-next').on('click', () => this.step(1));
+        $('#ctrl-prev').on('click', () => this.step(-1));
+        $('#ctrl-slider').on('input', e => { this.index = +e.target.value; this.update(); });
+        $('#ctrl-mode').on('click', () => this.toggleMode());
+    }
+
+    togglePlay() {
+        if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+            $('#ctrl-play').text("Play Visualizer");
+        } else {
+            $('#ctrl-play').text("Pause");
+            this.timer = setInterval(() => {
+                if (this.index < this.solver.history.length - 1) this.step(1);
+                else this.togglePlay();
+            }, 120);
+        }
+    }
+
+    step(d) {
+        this.index = Math.max(0, Math.min(this.solver.history.length - 1, this.index + d));
+        this.update();
+    }
+
+    toggleMode() {
+        this.mode = this.mode === 'DFS' ? 'BFS' : 'DFS';
+        this.solver.mode = this.mode;
+        $('#ctrl-mode').text(this.mode).toggleClass('active', this.mode === 'BFS');
+        
+        // Stop any running animation
+        if (this.timer) {
+            this.togglePlay();
+        }
+        
+        // Reset and re-run solver
+        this.index = 0;
+        this.solver.run();
+        this.update();
+    }
+
+    update() {
+        const state = this.solver.history[this.index];
+        $('#ui-best').text(state.bestCost === Infinity ? "∞" : state.bestCost);
+        $('#ui-count').text(this.index);
+        $('#ui-step').text(`${this.index} / ${this.solver.history.length - 1}`);
+        $('#ctrl-slider').attr('max', this.solver.history.length - 1).val(this.index);
+
+        // Update Log
+        const $stream = $('#log-stream').empty();
+        const start = Math.max(0, this.index - 12);
+        for(let i = start; i <= this.index; i++) {
+            const s = this.solver.history[i];
+            $stream.append(`<div class="log-entry log-${s.type}">> ${s.status}</div>`);
+        }
+        $stream.scrollTop($stream[0].scrollHeight);
+
+        this.viz.draw(state);
+    }
+}
+
+// Global Init
+$(() => window.app = new Controller());
+</script>
+</body>
+</html>
