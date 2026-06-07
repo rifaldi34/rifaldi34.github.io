@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Latihan DDA Interaktif</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --border: #dbe4f0;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --blue: #2563eb;
+      --blue-soft: #dbeafe;
+      --red-soft: #fee2e2;
+      --green-soft: #dcfce7;
+      --blue-text: #1d4ed8;
+      --red-text: #b91c1c;
+      --green-text: #15803d;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 30px;
+    }
+
+    .subtitle {
+      margin: 0 0 18px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .container {
+      display: flex;
+      gap: 20px;
+      align-items: flex-start;
+    }
+
+    .left, .right {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    .left {
+      padding: 16px;
+      width: 560px;
+      flex: 0 0 auto;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+    }
+
+    canvas {
+      width: 100%;
+      height: auto;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      display: block;
+      border-radius: 10px;
+      cursor: crosshair;
+    }
+
+    .tooltip {
+      position: absolute;
+      pointer-events: none;
+      display: none;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(17, 24, 39, 0.92);
+      color: #fff;
+      font-size: 13px;
+      line-height: 1.35;
+      transform: translate(12px, 12px);
+      white-space: nowrap;
+      box-shadow: 0 10px 22px rgba(0,0,0,0.18);
+      z-index: 5;
+    }
+
+    .right {
+      flex: 1;
+      padding: 20px;
+      min-width: 300px;
+    }
+
+    .step {
+      font-size: 24px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .explanation {
+      font-size: 18px;
+      line-height: 1.6;
+      margin-bottom: 16px;
+      min-height: 92px;
+    }
+
+    .formula {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 16px;
+      font-family: Consolas, Monaco, monospace;
+      white-space: pre-wrap;
+      min-height: 180px;
+    }
+
+    .buttons {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 12px 18px;
+      font-size: 16px;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 700;
+      background: var(--blue);
+      color: white;
+    }
+
+    button.secondary {
+      background: #e5e7eb;
+      color: #111827;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .info {
+      margin-top: 16px;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .hover-box {
+      margin-top: 16px;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #334155;
+      min-height: 62px;
+    }
+
+    .legend {
+      margin-top: 14px;
+      display: grid;
+      gap: 8px;
+      font-size: 15px;
+    }
+
+    .legend span {
+      display: inline-block;
+      width: 22px;
+      height: 22px;
+      text-align: center;
+      line-height: 22px;
+      border-radius: 6px;
+      font-weight: 700;
+      margin-right: 8px;
+    }
+
+    .start { background: var(--blue-soft); color: var(--blue-text); }
+    .end { background: var(--red-soft); color: var(--red-text); }
+    .line { background: var(--green-soft); color: var(--green-text); }
+    .hover { background: #f3e8ff; color: #7c3aed; }
+
+    @media (max-width: 900px) {
+      .container { flex-direction: column; }
+      .left { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Latihan Algoritma DDA</h1>
+    <p class="subtitle">
+      Klik <b>Next</b> untuk melihat proses DDA langkah demi langkah. Arahkan mouse ke kotak grid untuk melihat koordinatnya.
+    </p>
+
+    <div class="container">
+      <div class="left">
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="grid" width="520" height="520"></canvas>
+          <div class="tooltip" id="tooltip">Koordinat: (0, 0)</div>
+        </div>
+      </div>
+
+      <div class="right">
+        <div class="step" id="stepText">Langkah - langkah</div>
+        <div class="explanation" id="explanationText">
+          Tampilkan grid kosong. Ini adalah area tempat pixel akan digambar.
+        </div>
+        <div class="formula" id="formulaText">Belum ada perhitungan.</div>
+
+        <div class="buttons">
+          <button id="nextBtn">Next</button>
+          <button id="resetBtn" class="secondary">Reset</button>
+        </div>
+
+        <div class="info">
+          Setiap klik Next akan memperbarui visual sesuai penjelasan yang tampil di kanan.
+        </div>
+
+        <div class="hover-box" id="hoverBox">
+          Hover di grid untuk melihat koordinat sel yang sedang kamu tunjuk.
+        </div>
+
+        <div class="legend">
+          <div><span class="start">S</span> titik awal</div>
+          <div><span class="end">E</span> titik akhir</div>
+          <div><span class="line">X</span> pixel hasil DDA</div>
+          <div><span class="hover">?</span> koordinat saat hover</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('grid');
+    const ctx = canvas.getContext('2d');
+    const canvasWrap = document.getElementById('canvasWrap');
+    const tooltip = document.getElementById('tooltip');
+    const stepText = document.getElementById('stepText');
+    const explanationText = document.getElementById('explanationText');
+    const formulaText = document.getElementById('formulaText');
+    const hoverBox = document.getElementById('hoverBox');
+    const nextBtn = document.getElementById('nextBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const size = 520;
+    const cell = 26;
+    const cols = size / cell;
+    const rows = size / cell;
+
+    const start = { x: 3, y: 4 };
+    const end = { x: 16, y: 10 };
+
+    function computeDDA(x0, y0, x1, y1) {
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const step = Math.max(Math.abs(dx), Math.abs(dy));
+      const xInc = dx / step;
+      const yInc = dy / step;
+
+      const points = [];
+      let x = x0;
+      let y = y0;
+
+      for (let i = 0; i <= step; i++) {
+        points.push({
+          xRaw: x,
+          yRaw: y,
+          xPix: Math.round(x),
+          yPix: Math.round(y)
+        });
+        x += xInc;
+        y += yInc;
+      }
+      return { dx, dy, step, xInc, yInc, points };
+    }
+
+    const dda = computeDDA(start.x, start.y, end.x, end.y);
+    let currentStep = 0;
+    const maxTotalSteps = 6 + dda.points.length; 
+
+    function drawCanvasContent(step) {
+      ctx.clearRect(0, 0, size, size);
+      ctx.strokeStyle = '#d1d5db';
+      ctx.lineWidth = 1;
+
+      for (let i = 0; i <= cols; i++) {
+        const p = i * cell;
+        ctx.beginPath();
+        ctx.moveTo(p, 0); ctx.lineTo(p, size); ctx.stroke();
+      }
+      for (let j = 0; j <= rows; j++) {
+        const p = j * cell;
+        ctx.beginPath();
+        ctx.moveTo(0, p); ctx.lineTo(size, p); ctx.stroke();
+      }
+
+      function fillCell(x, y, fill, text, textColor) {
+        ctx.fillStyle = fill;
+        ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
+        ctx.fillStyle = textColor;
+        ctx.font = 'bold 14px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, x * cell + cell / 2, y * cell + cell / 2);
+      }
+
+      if (step >= 1) fillCell(start.x, start.y, '#dbeafe', 'S', '#1d4ed8');
+      if (step >= 2) fillCell(end.x, end.y, '#fee2e2', 'E', '#b91c1c');
+
+      if (step >= 6) {
+        const currentPixelIndex = step - 6; 
+        for (let i = 0; i <= currentPixelIndex && i < dda.points.length; i++) {
+          const p = dda.points[i];
+          let label = 'X', bgColor = '#dcfce7', textColor = '#15803d';
+          
+          if (p.xPix === start.x && p.yPix === start.y) {
+            label = 'S'; bgColor = '#cbd5e1'; textColor = '#1f2937';
+          } else if (p.xPix === end.x && p.yPix === end.y) {
+            label = 'E'; bgColor = '#fca5a5'; textColor = '#991b1b';
+          }
+          fillCell(p.xPix, p.yPix, bgColor, label, textColor);
+        }
+      }
+    }
+
+    function updateTextUI(step) {
+      nextBtn.disabled = false; 
+      
+      if (step === 0) {
+        stepText.textContent = 'Langkah - langkah';
+        explanationText.textContent = 'Tampilkan grid kosong. Ini adalah area tempat pixel akan digambar.';
+        formulaText.textContent = 'Grid belum diberi titik.';
+      } else if (step === 1) {
+        stepText.textContent = 'Langkah - langkah';
+        explanationText.textContent = 'Tentukan titik awal (x0, y0).';
+        formulaText.textContent = `Titik awal = (${start.x}, ${start.y})`;
+      } else if (step === 2) {
+        stepText.textContent = 'Langkah - langkah';
+        explanationText.textContent = 'Tentukan titik akhir (x1, y1).';
+        formulaText.textContent = `Titik akhir = (${end.x}, ${end.y})`;
+      } else if (step === 3) {
+        stepText.textContent = 'Langkah - langkah';
+        explanationText.textContent = 'Hitung selisih koordinat: Δx dan Δy.';
+        formulaText.textContent = `Δx = x1 - x0 = ${end.x} - ${start.x} = ${dda.dx}\nΔy = y1 - y0 = ${end.y} - ${start.y} = ${dda.dy}`;
+      } else if (step === 4) {
+        stepText.textContent = 'Langkah - langkah';
+        explanationText.textContent = 'Tentukan step, yaitu nilai terbesar dari |Δx| dan |Δy|.';
+        formulaText.textContent = `step = max(|Δx|, |Δy|)\nstep = max(${Math.abs(dda.dx)}, ${Math.abs(dda.dy)}) = ${dda.step}`;
+      } else if (step === 5) {
+        stepText.textContent = 'Langkah - langkah';
+        explanationText.textContent = 'Hitung x_increment dan y_increment untuk penambahan tiap koordinat.';
+        formulaText.textContent = `x_inc = Δx / step = ${dda.dx} / ${dda.step} = ${dda.xInc.toFixed(2)}\ny_inc = Δy / step = ${dda.dy} / ${dda.step} = ${dda.yInc.toFixed(2)}`;
+      } else if (step >= 6 && step < maxTotalSteps) {
+        const idx = step - 6; 
+        const p = dda.points[idx];
+        
+        if (idx === 0) {
+          stepText.textContent = `Langkah - langkah (Inisialisasi Titik Awal)`;
+          explanationText.textContent = 'Plot titik awal sebelum mulai kalkulasi increment.';
+          formulaText.textContent = 
+`Titik Mulai (S):
+x = x0 = ${p.xRaw.toFixed(2)}
+y = y0 = ${p.yRaw.toFixed(2)}
+
+Pembulatan:
+Math.round(${p.xRaw.toFixed(2)}) = ${p.xPix}
+Math.round(${p.yRaw.toFixed(2)}) = ${p.yPix}
+➔ Hasil Pixel: (${p.xPix}, ${p.yPix})`;
+        } else {
+          const pPrev = dda.points[idx - 1];
+          // Di sini kita gunakan idx murni karena idx = 1 sampai 13, sesuai dda.step = 13
+          stepText.textContent = `Langkah - langkah (Iterasi ${idx}/${dda.step})`;
+          explanationText.textContent = 'Tambahkan koordinat sebelumnya dengan increment, lalu bulatkan ke pixel terdekat.';
+          formulaText.textContent = 
+`Rumus: x_baru = x_lama + x_inc
+x = ${pPrev.xRaw.toFixed(2)} + ${dda.xInc.toFixed(2)} = ${p.xRaw.toFixed(2)}
+
+Rumus: y_baru = y_lama + y_inc
+y = ${pPrev.yRaw.toFixed(2)} + ${dda.yInc.toFixed(2)} = ${p.yRaw.toFixed(2)}
+
+Pembulatan:
+Math.round(${p.xRaw.toFixed(2)}) = ${p.xPix}
+Math.round(${p.yRaw.toFixed(2)}) = ${p.yPix}
+➔ Hasil Pixel: (${p.xPix}, ${p.yPix})`;
+        }
+      } else if (step === maxTotalSteps) {
+        stepText.textContent = `Langkah 7 - Selesai`;
+        explanationText.textContent = 'Semua pixel hasil perhitungan DDA telah berhasil digambar pada grid!';
+        formulaText.textContent = `Seluruh koordinat dari titik awal S ke titik akhir E telah terhubung sempurna.\n\nProses Selesai. Total 14 pixel digambar (1 inisialisasi + 13 iterasi).`;
+        nextBtn.disabled = true; 
+      }
+    }
+
+    function updateApp(step) {
+      drawCanvasContent(step);
+      updateTextUI(step);
+    }
+
+    nextBtn.addEventListener('click', () => {
+      if (currentStep < maxTotalSteps) {
+        currentStep++;
+        updateApp(currentStep);
+      }
+    });
+
+    resetBtn.addEventListener('click', () => {
+      currentStep = 0;
+      updateApp(currentStep);
+    });
+
+    function drawHoverOutline(x, y) {
+      ctx.save();
+      ctx.strokeStyle = '#7c3aed';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
+      ctx.restore();
+    }
+
+    canvas.addEventListener('mousemove', (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const col = Math.floor((event.clientX - rect.left) * (canvas.width / rect.width) / cell);
+      const row = Math.floor((event.clientY - rect.top) * (canvas.height / rect.height) / cell);
+
+      if (col < 0 || row < 0 || col >= cols || row >= rows) {
+        tooltip.style.display = 'none';
+        return;
+      }
+
+      drawCanvasContent(currentStep);
+      drawHoverOutline(col, row);
+
+      tooltip.style.display = 'block';
+      tooltip.style.left = `${event.clientX - canvasWrap.getBoundingClientRect().left}px`;
+      tooltip.style.top = `${event.clientY - canvasWrap.getBoundingClientRect().top}px`;
+      tooltip.textContent = `Koordinat: (${col}, ${row})`;
+      hoverBox.innerHTML = `Sedang hover di: <b>(${col}, ${row})</b>`;
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      tooltip.style.display = 'none';
+      drawCanvasContent(currentStep); 
+      hoverBox.innerHTML = 'Hover di grid untuk melihat koordinat sel yang sedang kamu tunjuk.';
+    });
+
+    updateApp(currentStep);
+  </script>
+</body>
+</html>
