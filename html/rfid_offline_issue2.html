@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RFID Offline Traffic Light Issue</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    background: #f5f5f5;
+    color: #222;
+    padding: 24px 16px;
+  }
+
+  .wrap {
+    max-width: 780px;
+    margin: 0 auto;
+    background: #fff;
+    border: 1px solid #d4d4d4;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid #d4d4d4;
+    background: #fff;
+  }
+
+  .top-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #111;
+  }
+
+  .lang-big-btn {
+    padding: 10px 22px;
+    font-size: 15px;
+    font-weight: 700;
+    font-family: inherit;
+    background: #222;
+    color: #fff;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .lang-big-btn:hover { background: #444; }
+
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid #d4d4d4;
+    background: #f3f3f3;
+  }
+
+  .tab {
+    flex: 1;
+    padding: 10px 12px;
+    font-size: 14px;
+    font-family: inherit;
+    font-weight: 600;
+    color: #555;
+    background: transparent;
+    border: none;
+    border-right: 1px solid #d4d4d4;
+    border-radius: 0;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .tab:last-child { border-right: none; }
+  .tab:hover { background: #eaeaea; color: #222; }
+
+  .tab.active {
+    background: #fff;
+    color: #111;
+    box-shadow: inset 0 -2px 0 #222;
+  }
+
+  .tab.active[data-mode="bug"] {
+    color: #991b1b;
+    box-shadow: inset 0 -2px 0 #dc2626;
+  }
+
+  .stage {
+    border-bottom: 1px solid #e5e5e5;
+    background: #fafafa;
+  }
+
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .caption {
+    padding: 14px 18px;
+    font-size: 16px;
+    line-height: 1.4;
+    border-bottom: 1px solid #e5e5e5;
+    min-height: 52px;
+    background: #fff;
+  }
+
+  .caption.is-bug {
+    background: #fef2f2;
+    color: #991b1b;
+    font-weight: 600;
+  }
+
+  .caption.is-ok {
+    background: #f0fdf4;
+    color: #166534;
+    font-weight: 600;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 18px;
+    background: #fff;
+  }
+
+  .ctrl-btn {
+    padding: 8px 18px;
+    font-size: 14px;
+    font-family: inherit;
+    background: #222;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    min-width: 82px;
+  }
+
+  .ctrl-btn:hover { background: #444; }
+
+  input[type="range"] {
+    flex: 1;
+    cursor: pointer;
+    accent-color: #222;
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="top-bar">
+    <div id="topTitle" class="top-title">RFID红绿灯流程对比</div>
+    <button id="langBtn" class="lang-big-btn">English</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-mode="bug" id="tabBug">Issue (Bug)</button>
+    <button class="tab" data-mode="valid" id="tabValid">Normal: Valid Card</button>
+    <button class="tab" data-mode="invalid" id="tabInvalid">Normal: Invalid Card</button>
+  </div>
+
+  <div class="stage">
+    <svg viewBox="0 0 720 340" xmlns="http://www.w3.org/2000/svg">
+      <!-- Background -->
+      <rect width="720" height="340" fill="#fafafa" />
+
+      <!-- Weighbridge Scale Display -->
+      <g transform="translate(500, 14)">
+        <rect width="204" height="52" rx="4" fill="#fff" stroke="#bdbdbd" stroke-width="1.2" />
+        <text id="txtScaleTitle" x="12" y="19" fill="#666" font-size="10.5" font-weight="700">WEIGHBRIDGE SCALE</text>
+        <text id="scaleText" x="12" y="42" fill="#444" font-size="17" font-family="monospace" font-weight="700">WAITING</text>
+      </g>
+
+      <!-- Ground / Road -->
+      <rect x="0" y="264" width="720" height="76" fill="#e5e5e5" />
+      <line x1="0" y1="264" x2="720" y2="264" stroke="#888" stroke-width="2" />
+
+      <!-- Stop line -->
+      <rect x="304" y="264" width="6" height="76" fill="#fff" />
+      <text id="txtStop" x="307" y="330" text-anchor="middle" fill="#555" font-size="11" font-weight="700">STOP</text>
+
+      <!-- Weighbridge platform -->
+      <rect x="420" y="256" width="276" height="14" fill="#737373" stroke="#404040" stroke-width="1.2" />
+      <text id="txtPlatform" x="558" y="294" text-anchor="middle" fill="#444" font-size="13" font-weight="700">WEIGHBRIDGE PLATFORM</text>
+
+      <!-- RFID Reader Post -->
+      <g transform="translate(248, 178)">
+        <rect x="14" y="34" width="7" height="52" fill="#666" />
+        <rect x="0" y="0" width="36" height="40" rx="4" fill="#fff" stroke="#333" stroke-width="1.8" />
+        <rect x="6" y="8" width="24" height="12" fill="#d4d4d4" />
+        <circle cx="18" cy="30" r="3" fill="#555" />
+        <text id="txtRfidPost" x="18" y="-8" text-anchor="middle" fill="#333" font-size="11" font-weight="700">RFID</text>
+      </g>
+
+      <!-- RFID Card + Label -->
+      <g id="rfidScanGroup" opacity="0">
+        <!-- Floating label above reader -->
+        <g transform="translate(106, 114)">
+          <rect id="cardLabelBg" width="186" height="32" rx="4" fill="#fef3c7" stroke="#b45309" stroke-width="1.4" />
+          <text id="txtCardLabel" x="93" y="20" text-anchor="middle" fill="#78350f" font-size="12" font-weight="700">Unregistered RFID Card</text>
+          <polygon id="cardLabelArrow" points="152,32 162,32 157,40" fill="#b45309" />
+        </g>
+        <!-- Moving card -->
+        <g id="rfidCard" transform="translate(185, 184)">
+          <rect id="cardRect" x="0" y="0" width="52" height="30" rx="3" fill="#fde047" stroke="#a16207" stroke-width="1.6" />
+          <text id="cardTopTxt" x="26" y="13" text-anchor="middle" fill="#713f12" font-size="8" font-weight="700">RFID</text>
+          <text id="txtCardSub" x="26" y="23" text-anchor="middle" fill="#991b1b" font-size="7.5" font-weight="700">UNREG</text>
+        </g>
+      </g>
+
+      <!-- Traffic Light -->
+      <g transform="translate(328, 92)">
+        <!-- Pole -->
+        <rect x="19" y="96" width="7" height="76" fill="#555" />
+        <!-- Current State Sign above light -->
+        <rect id="stateSignBg" x="-26" y="-32" width="96" height="24" rx="4" fill="#dcfce7" stroke="#15803d" stroke-width="1.2" />
+        <text id="stateSignText" x="22" y="-16" text-anchor="middle" fill="#166534" font-size="11.5" font-weight="700">DENY (GREEN)</text>
+
+        <!-- Housing -->
+        <rect x="0" y="0" width="45" height="96" rx="6" fill="#262626" />
+
+        <!-- Blink rays around Red lamp -->
+        <g id="redRays" opacity="0" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round">
+          <line x1="22.5" y1="2" x2="22.5" y2="-6" />
+          <line x1="-2" y1="26" x2="-10" y2="26" />
+          <line x1="47" y1="26" x2="55" y2="26" />
+          <line x1="5" y1="9" x2="-1" y2="3" />
+          <line x1="40" y1="9" x2="46" y2="3" />
+        </g>
+
+        <!-- Red = Open -->
+        <circle id="lampRed" cx="22.5" cy="26" r="15" fill="#4a1d1d" />
+        <!-- Green = Deny -->
+        <circle id="lampGreen" cx="22.5" cy="70" r="15" fill="#16a34a" />
+
+        <!-- Fixed Legend next to bulbs -->
+        <text id="txtLegendRed" x="54" y="30" fill="#b91c1c" font-size="12" font-weight="700">Red = Open</text>
+        <text id="txtLegendGreen" x="54" y="74" fill="#15803d" font-size="12" font-weight="700">Green = Deny</text>
+      </g>
+
+      <!-- Left Callout (pointing to traffic light, reusable for Bug / Valid / Reject / Revert) -->
+      <g id="leftCallout" opacity="0" transform="translate(52, 86)">
+        <rect id="leftCalloutBg" width="238" height="50" rx="4" fill="#dc2626" stroke="none" stroke-width="1.4" />
+        <text id="leftLine1" x="119" y="21" text-anchor="middle" fill="#fff" font-size="13" font-weight="700"></text>
+        <text id="leftLine2" x="119" y="39" text-anchor="middle" fill="#fee2e2" font-size="11.5"></text>
+        <polygon id="leftArrow" points="238,26 254,32 238,38" fill="#dc2626" />
+      </g>
+
+      <!-- Right Callout (above weighbridge, reusable for Enter / Weighing / Result) -->
+      <g id="rightCallout" opacity="0" transform="translate(444, 102)">
+        <rect id="rightCalloutBg" width="246" height="52" rx="4" fill="#fef2f2" stroke="#dc2626" stroke-width="1.6" />
+        <text id="rightLine1" x="123" y="22" text-anchor="middle" fill="#991b1b" font-size="13.5" font-weight="700"></text>
+        <text id="rightLine2" x="123" y="40" text-anchor="middle" fill="#7f1d1d" font-size="11.5"></text>
+      </g>
+
+      <!-- Truck -->
+      <g id="truck" transform="translate(16, 194)">
+        <!-- Cargo -->
+        <rect x="0" y="6" width="110" height="52" rx="2" fill="#4b5563" stroke="#1f2937" stroke-width="1.5" />
+        <text id="txtTruck" x="55" y="37" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">TRUCK</text>
+        <!-- Cab -->
+        <path d="M 112 18 L 146 18 L 160 36 L 160 58 L 112 58 Z" fill="#d1d5db" stroke="#374151" stroke-width="1.5" />
+        <path d="M 120 24 L 141 24 L 151 37 L 120 37 Z" fill="#93c5fd" />
+        <!-- Chassis -->
+        <rect x="6" y="58" width="150" height="5" fill="#1f2937" />
+        <!-- Wheels -->
+        <circle cx="32" cy="64" r="11" fill="#111" stroke="#666" stroke-width="2.5" />
+        <circle cx="132" cy="64" r="11" fill="#111" stroke="#666" stroke-width="2.5" />
+      </g>
+    </svg>
+  </div>
+
+  <div id="caption" class="caption"></div>
+
+  <div class="controls">
+    <button id="playBtn" class="ctrl-btn">暂停</button>
+    <input id="slider" type="range" min="0" max="1000" value="0" />
+  </div>
+</div>
+
+<script>
+  const DURATIONS = {
+    bug: 17500,
+    valid: 14000,
+    invalid: 11500
+  };
+
+  const truck = document.getElementById('truck');
+
+  const rfidScanGroup = document.getElementById('rfidScanGroup');
+  const rfidCard = document.getElementById('rfidCard');
+  const cardLabelBg = document.getElementById('cardLabelBg');
+  const cardLabelArrow = document.getElementById('cardLabelArrow');
+  const txtCardLabel = document.getElementById('txtCardLabel');
+  const cardRect = document.getElementById('cardRect');
+  const cardTopTxt = document.getElementById('cardTopTxt');
+  const txtCardSub = document.getElementById('txtCardSub');
+
+  const lampRed = document.getElementById('lampRed');
+  const lampGreen = document.getElementById('lampGreen');
+  const redRays = document.getElementById('redRays');
+  const stateSignBg = document.getElementById('stateSignBg');
+  const stateSignText = document.getElementById('stateSignText');
+
+  const leftCallout = document.getElementById('leftCallout');
+  const leftCalloutBg = document.getElementById('leftCalloutBg');
+  const leftLine1 = document.getElementById('leftLine1');
+  const leftLine2 = document.getElementById('leftLine2');
+  const leftArrow = document.getElementById('leftArrow');
+
+  const rightCallout = document.getElementById('rightCallout');
+  const rightCalloutBg = document.getElementById('rightCalloutBg');
+  const rightLine1 = document.getElementById('rightLine1');
+  const rightLine2 = document.getElementById('rightLine2');
+
+  const scaleText = document.getElementById('scaleText');
+  const caption = document.getElementById('caption');
+  const playBtn = document.getElementById('playBtn');
+  const slider = document.getElementById('slider');
+  const langBtn = document.getElementById('langBtn');
+  const topTitle = document.getElementById('topTitle');
+  const tabBtns = document.querySelectorAll('.tab');
+
+  const TEXT = {
+    en: {
+      title: 'RFID Traffic Light Issue',
+      tabBug: 'Issue (Bug)',
+      tabValid: 'Normal: Valid Card',
+      tabInvalid: 'Normal: Invalid Card',
+      scaleTitle: 'WEIGHBRIDGE SCALE',
+      stop: 'STOP',
+      platform: 'WEIGHBRIDGE PLATFORM',
+      rfidPost: 'RFID',
+      truck: 'TRUCK',
+      unregLabel: 'Unregistered RFID Card',
+      unregSub: 'UNREG',
+      validLabel: 'Registered RFID Card',
+      validSub: 'VALID',
+      legendRed: 'Red = Open',
+      legendGreen: 'Green = Deny',
+      stateOpen: 'OPEN (RED)',
+      stateDeny: 'DENY (GREEN)',
+      play: 'Play',
+      pause: 'Pause',
+      toggleLabel: '切换到中文',
+
+      // Scale values
+      scaleWaiting: 'WAITING',
+      scaleOpenBug: 'OPEN (BUG!)',
+      scaleOpen: 'OPEN',
+      scaleDenied: 'DENIED',
+      scaleRejected: 'REJECTED',
+      scaleNotWeighed: 'NOT WEIGHED',
+      scaleWeighing: 'WEIGHING...',
+      scaleDone: '24,500 kg',
+
+      // Bug mode callouts & captions
+      bugL1: 'BUG: Light turns RED (Open)!',
+      bugL2: 'Should stay GREEN (Deny)',
+      enterL1: 'Driver sees RED (Open)',
+      enterL2: 'Truck drives onto weighbridge',
+      revertL1: 'Turns GREEN (Deny) again',
+      revertL2: 'Right after the vehicle enters',
+      bugResL1: 'RESULT: NOT WEIGHED',
+      bugResL2: 'Truck entered, then weighing was denied',
+      bugCap1: '1. Truck arrives at the RFID reader. Traffic light is Green (Deny).',
+      bugCap2: '2. Driver scans an unregistered RFID card.',
+      bugCap3: '3. BUG: Traffic light turns Red (Open) — it should stay Green (Deny).',
+      bugCap4: '4. Driver sees Red (Open) and enters the weighbridge.',
+      bugCap5: '5. After the truck enters, the light turns Green (Deny) again.',
+      bugCap6: 'Result: Vehicle is inside, NOT weighed. (Light should never have turned Red.)',
+
+      // Normal Valid mode
+      valOpenL1: 'Valid card → RED (Open)',
+      valOpenL2: 'Light opens normally for registered card',
+      valWeighL1: 'Weighing vehicle...',
+      valWeighL2: 'Recording truck weight on scale',
+      valResL1: 'RESULT: WEIGHED (24,500 kg)',
+      valResL2: 'Normal flow completed successfully',
+      valCap1: '1. Truck arrives at the RFID reader. Traffic light is Green (Deny).',
+      valCap2: '2. Driver scans a valid (registered) RFID card.',
+      valCap3: '3. Card is valid — traffic light turns Red (Open).',
+      valCap4: '4. Driver sees Red (Open) and drives onto the weighbridge.',
+      valCap5: '5. Scale weighs the vehicle (24,500 kg).',
+      valCap6: 'Result: Vehicle is weighed normally (24,500 kg).',
+
+      // Normal Invalid mode
+      invDenyL1: 'Invalid card → Stays GREEN',
+      invDenyL2: 'Does NOT turn Red (Open)',
+      invResL1: 'RESULT: REJECTED',
+      invResL2: 'Vehicle stays outside, no false entry',
+      invCap1: '1. Truck arrives at the RFID reader. Traffic light is Green (Deny).',
+      invCap2: '2. Driver scans an invalid (unregistered) RFID card.',
+      invCap3: '3. Card is rejected — light stays solid Green (Deny) and never turns Red.',
+      invCap4: 'Result: Rejected cleanly. Vehicle stays outside and does not enter.'
+    },
+    zh: {
+      title: 'RFID红绿灯流程对比',
+      tabBug: '异常情况（Bug）',
+      tabValid: '正常：有效卡（称重）',
+      tabInvalid: '正常：无效卡（拒绝）',
+      scaleTitle: '地磅称重显示',
+      stop: '停止线',
+      platform: '地磅平台',
+      rfidPost: 'RFID',
+      truck: '货车',
+      unregLabel: '未注册的 RFID 卡',
+      unregSub: '未注册',
+      validLabel: '已注册的 RFID 卡',
+      validSub: '有效卡',
+      legendRed: '红灯 = 放行',
+      legendGreen: '绿灯 = 禁止',
+      stateOpen: '放行（红灯）',
+      stateDeny: '禁止（绿灯）',
+      play: '播放',
+      pause: '暂停',
+      toggleLabel: 'Switch to English',
+
+      // Scale values
+      scaleWaiting: '等待中',
+      scaleOpenBug: '放行（异常！）',
+      scaleOpen: '放行',
+      scaleDenied: '已拒绝',
+      scaleRejected: '已拒绝',
+      scaleNotWeighed: '未称重',
+      scaleWeighing: '称重中...',
+      scaleDone: '24,500 kg',
+
+      // Bug mode
+      bugL1: '问题：红绿灯变红灯（放行）！',
+      bugL2: '应保持绿灯（禁止）',
+      enterL1: '司机看到红灯（放行）',
+      enterL2: '货车驶入地磅平台',
+      revertL1: '又变回绿灯（禁止）',
+      revertL2: '车辆驶入后立刻变绿',
+      bugResL1: '结果：车辆未称重',
+      bugResL2: '车辆已驶入，但被拒绝称重',
+      bugCap1: '1. 货车到达 RFID 刷卡处，红绿灯为绿灯（禁止）。',
+      bugCap2: '2. 司机刷了一张未注册的 RFID 卡。',
+      bugCap3: '3. 问题：红绿灯变成了红灯（放行）——它应该保持绿灯（禁止）。',
+      bugCap4: '4. 司机看到红灯（放行），于是把车开进了地磅。',
+      bugCap5: '5. 车辆驶入后，红绿灯又变回绿灯（禁止）。',
+      bugCap6: '结果：车辆进去了却没有称重。（红绿灯一开始就不应该变红灯。）',
+
+      // Normal Valid mode
+      valOpenL1: '有效卡 → 变红灯（放行）',
+      valOpenL2: '已注册卡片，正常放行进入',
+      valWeighL1: '正在称重...',
+      valWeighL2: '地磅正在记录车辆重量',
+      valResL1: '结果：称重完成 (24,500 kg)',
+      valResL2: '正常流程，称重成功',
+      valCap1: '1. 货车到达 RFID 刷卡处，红绿灯为绿灯（禁止）。',
+      valCap2: '2. 司机刷了一张有效（已注册）的 RFID 卡。',
+      valCap3: '3. 卡片有效，红绿灯变为红灯（放行）。',
+      valCap4: '4. 司机看到红灯（放行），把车开上地磅。',
+      valCap5: '5. 地磅正常为车辆称重（24,500 kg）。',
+      valCap6: '结果：车辆正常完成称重（24,500 kg）。',
+
+      // Normal Invalid mode
+      invDenyL1: '无效卡 → 保持绿灯（禁止）',
+      invDenyL2: '不会变红灯，不放行',
+      invResL1: '结果：已拒绝',
+      invResL2: '车辆停在停止线外，未进入地磅',
+      invCap1: '1. 货车到达 RFID 刷卡处，红绿灯为绿灯（禁止）。',
+      invCap2: '2. 司机刷了一张无效（未注册）的 RFID 卡。',
+      invCap3: '3. 卡片被拒绝，红绿灯始终保持绿灯（禁止），不会变红灯。',
+      invCap4: '结果：正常拒绝。车辆停在外面，不会误入地磅。'
+    }
+  };
+
+  let mode = 'bug'; // 'bug' | 'valid' | 'invalid'
+  let lang = 'zh';  // 'zh' | 'en'
+  let progress = 0;
+  let playing = true;
+  let lastTime = null;
+
+  function lerp(a, b, t) {
+    return a + (b - a) * Math.max(0, Math.min(1, t));
+  }
+
+  function easeInOut(t) {
+    const c = Math.max(0, Math.min(1, t));
+    return c * c * (3 - 2 * c);
+  }
+
+  function setCardStyle(isValid) {
+    const t = TEXT[lang];
+    if (isValid) {
+      cardLabelBg.setAttribute('fill', '#dcfce7');
+      cardLabelBg.setAttribute('stroke', '#15803d');
+      cardLabelArrow.setAttribute('fill', '#15803d');
+      txtCardLabel.setAttribute('fill', '#166534');
+      txtCardLabel.textContent = t.validLabel;
+      cardRect.setAttribute('fill', '#86efac');
+      cardRect.setAttribute('stroke', '#15803d');
+      cardTopTxt.setAttribute('fill', '#14532d');
+      txtCardSub.setAttribute('fill', '#14532d');
+      txtCardSub.textContent = t.validSub;
+    } else {
+      cardLabelBg.setAttribute('fill', '#fef3c7');
+      cardLabelBg.setAttribute('stroke', '#b45309');
+      cardLabelArrow.setAttribute('fill', '#b45309');
+      txtCardLabel.setAttribute('fill', '#78350f');
+      txtCardLabel.textContent = t.unregLabel;
+      cardRect.setAttribute('fill', '#fde047');
+      cardRect.setAttribute('stroke', '#a16207');
+      cardTopTxt.setAttribute('fill', '#713f12');
+      txtCardSub.setAttribute('fill', '#991b1b');
+      txtCardSub.textContent = t.unregSub;
+    }
+  }
+
+  function setLightOpen(isOpen, blinking, blinkOn) {
+    const t = TEXT[lang];
+    if (isOpen) {
+      const lit = !blinking || blinkOn;
+      lampRed.setAttribute('fill', lit ? '#ef4444' : '#7f1d1d');
+      lampGreen.setAttribute('fill', '#14532d');
+      redRays.setAttribute('opacity', lit ? '1' : '0');
+      stateSignBg.setAttribute('fill', '#fee2e2');
+      stateSignBg.setAttribute('stroke', '#dc2626');
+      stateSignText.setAttribute('fill', '#991b1b');
+      stateSignText.textContent = t.stateOpen;
+    } else {
+      lampRed.setAttribute('fill', '#4a1d1d');
+      lampGreen.setAttribute('fill', '#16a34a');
+      redRays.setAttribute('opacity', '0');
+      stateSignBg.setAttribute('fill', '#dcfce7');
+      stateSignBg.setAttribute('stroke', '#15803d');
+      stateSignText.setAttribute('fill', '#166534');
+      stateSignText.textContent = t.stateDeny;
+    }
+  }
+
+  function showLeftCallout(style, line1, line2, yPos) {
+    leftCallout.setAttribute('opacity', '1');
+    leftCallout.setAttribute('transform', `translate(52, ${yPos})`);
+    leftLine1.textContent = line1;
+    leftLine2.textContent = line2;
+    if (style === 'bug') {
+      leftCalloutBg.setAttribute('fill', '#dc2626');
+      leftCalloutBg.setAttribute('stroke', 'none');
+      leftLine1.setAttribute('fill', '#fff');
+      leftLine2.setAttribute('fill', '#fee2e2');
+      leftArrow.setAttribute('fill', '#dc2626');
+    } else if (style === 'ok') {
+      leftCalloutBg.setAttribute('fill', '#dcfce7');
+      leftCalloutBg.setAttribute('stroke', '#15803d');
+      leftLine1.setAttribute('fill', '#166534');
+      leftLine2.setAttribute('fill', '#14532d');
+      leftArrow.setAttribute('fill', '#15803d');
+    } else {
+      leftCalloutBg.setAttribute('fill', '#fff');
+      leftCalloutBg.setAttribute('stroke', '#555');
+      leftLine1.setAttribute('fill', '#222');
+      leftLine2.setAttribute('fill', '#555');
+      leftArrow.setAttribute('fill', '#555');
+    }
+  }
+
+  function hideLeftCallout() {
+    leftCallout.setAttribute('opacity', '0');
+  }
+
+  function showRightCallout(style, line1, line2) {
+    rightCallout.setAttribute('opacity', '1');
+    rightLine1.textContent = line1;
+    rightLine2.textContent = line2;
+    if (style === 'bug') {
+      rightCalloutBg.setAttribute('fill', '#fef2f2');
+      rightCalloutBg.setAttribute('stroke', '#dc2626');
+      rightLine1.setAttribute('fill', '#991b1b');
+      rightLine2.setAttribute('fill', '#7f1d1d');
+    } else if (style === 'ok') {
+      rightCalloutBg.setAttribute('fill', '#f0fdf4');
+      rightCalloutBg.setAttribute('stroke', '#15803d');
+      rightLine1.setAttribute('fill', '#166534');
+      rightLine2.setAttribute('fill', '#14532d');
+    } else {
+      rightCalloutBg.setAttribute('fill', '#fff');
+      rightCalloutBg.setAttribute('stroke', '#555');
+      rightLine1.setAttribute('fill', '#222');
+      rightLine2.setAttribute('fill', '#555');
+    }
+  }
+
+  function hideRightCallout() {
+    rightCallout.setAttribute('opacity', '0');
+  }
+
+  function animateCard(p, start, end) {
+    if (p >= start && p < end) {
+      const local = (p - start) / (end - start);
+      let tap = 1;
+      if (local < 0.25) tap = easeInOut(local / 0.25);
+      else if (local > 0.75) tap = easeInOut((1 - local) / 0.25);
+      const cardX = lerp(176, 212, tap);
+      rfidScanGroup.setAttribute('opacity', '1');
+      rfidCard.setAttribute('transform', `translate(${cardX.toFixed(1)}, 184)`);
+    } else {
+      rfidScanGroup.setAttribute('opacity', '0');
+    }
+  }
+
+  function applyStaticLanguage() {
+    const t = TEXT[lang];
+    document.title = t.title;
+    topTitle.textContent = t.title;
+    document.getElementById('tabBug').textContent = t.tabBug;
+    document.getElementById('tabValid').textContent = t.tabValid;
+    document.getElementById('tabInvalid').textContent = t.tabInvalid;
+    document.getElementById('txtScaleTitle').textContent = t.scaleTitle;
+    document.getElementById('txtStop').textContent = t.stop;
+    document.getElementById('txtPlatform').textContent = t.platform;
+    document.getElementById('txtRfidPost').textContent = t.rfidPost;
+    document.getElementById('txtLegendRed').textContent = t.legendRed;
+    document.getElementById('txtLegendGreen').textContent = t.legendGreen;
+    document.getElementById('txtTruck').textContent = t.truck;
+    playBtn.textContent = playing ? t.pause : t.play;
+    langBtn.textContent = t.toggleLabel;
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  }
+
+  function renderBug(p) {
+    const t = TEXT[lang];
+    setCardStyle(false);
+
+    // Truck
+    let truckX = 72;
+    if (p < 0.09) truckX = lerp(16, 72, easeInOut(p / 0.09));
+    else if (p < 0.43) truckX = 72;
+    else if (p < 0.58) truckX = lerp(72, 476, easeInOut((p - 0.43) / 0.15));
+    else truckX = 476;
+    truck.setAttribute('transform', `translate(${truckX.toFixed(1)}, 194)`);
+
+    animateCard(p, 0.10, 0.24);
+
+    const isBugOpen  = p >= 0.24 && p < 0.43;
+    const isEntering = p >= 0.43 && p < 0.58;
+    const isReverted = p >= 0.58 && p < 0.76;
+    const isResult   = p >= 0.76;
+
+    if (isBugOpen || isEntering) {
+      setLightOpen(true, false, true);
+    } else {
+      setLightOpen(false, false, false);
+    }
+
+    if (isBugOpen) showLeftCallout('bug', t.bugL1, t.bugL2, 86);
+    else if (isReverted) showLeftCallout('ok', t.revertL1, t.revertL2, 130);
+    else hideLeftCallout();
+
+    if (isEntering) showRightCallout('neutral', t.enterL1, t.enterL2);
+    else if (isResult) showRightCallout('bug', t.bugResL1, t.bugResL2);
+    else hideRightCallout();
+
+    if (p < 0.10) {
+      scaleText.textContent = t.scaleWaiting;
+      scaleText.setAttribute('fill', '#555');
+      caption.textContent = t.bugCap1;
+      caption.className = 'caption';
+    } else if (p < 0.24) {
+      scaleText.textContent = t.scaleWaiting;
+      scaleText.setAttribute('fill', '#555');
+      caption.textContent = t.bugCap2;
+      caption.className = 'caption';
+    } else if (p < 0.43) {
+      scaleText.textContent = t.scaleOpenBug;
+      scaleText.setAttribute('fill', '#dc2626');
+      caption.textContent = t.bugCap3;
+      caption.className = 'caption is-bug';
+    } else if (p < 0.58) {
+      scaleText.textContent = t.scaleOpen;
+      scaleText.setAttribute('fill', '#dc2626');
+      caption.textContent = t.bugCap4;
+      caption.className = 'caption';
+    } else if (p < 0.76) {
+      scaleText.textContent = t.scaleDenied;
+      scaleText.setAttribute('fill', '#b45309');
+      caption.textContent = t.bugCap5;
+      caption.className = 'caption';
+    } else {
+      scaleText.textContent = t.scaleNotWeighed;
+      scaleText.setAttribute('fill', '#dc2626');
+      caption.textContent = t.bugCap6;
+      caption.className = 'caption is-bug';
+    }
+  }
+
+  function renderValid(p) {
+    const t = TEXT[lang];
+    setCardStyle(true);
+
+    // 0.00 - 0.12: Arrive
+    // 0.12 - 0.28: Scan valid card
+    // 0.28 - 0.42: Light turns steady Red (Open)
+    // 0.42 - 0.58: Truck drives onto weighbridge
+    // 0.58 - 0.72: Weighing in progress
+    // 0.72 - 1.00: Hold on WEIGHED (24,500 kg)
+    let truckX = 72;
+    if (p < 0.10) truckX = lerp(16, 72, easeInOut(p / 0.10));
+    else if (p < 0.42) truckX = 72;
+    else if (p < 0.58) truckX = lerp(72, 476, easeInOut((p - 0.42) / 0.16));
+    else truckX = 476;
+    truck.setAttribute('transform', `translate(${truckX.toFixed(1)}, 194)`);
+
+    animateCard(p, 0.12, 0.28);
+
+    const isOpen = p >= 0.28 && p < 0.72;
+    setLightOpen(isOpen, false, true);
+
+    if (p >= 0.28 && p < 0.42) showLeftCallout('ok', t.valOpenL1, t.valOpenL2, 86);
+    else hideLeftCallout();
+
+    if (p >= 0.42 && p < 0.58) showRightCallout('neutral', t.enterL1, t.enterL2);
+    else if (p >= 0.58 && p < 0.72) showRightCallout('neutral', t.valWeighL1, t.valWeighL2);
+    else if (p >= 0.72) showRightCallout('ok', t.valResL1, t.valResL2);
+    else hideRightCallout();
+
+    if (p < 0.12) {
+      scaleText.textContent = t.scaleWaiting;
+      scaleText.setAttribute('fill', '#555');
+      caption.textContent = t.valCap1;
+      caption.className = 'caption';
+    } else if (p < 0.28) {
+      scaleText.textContent = t.scaleWaiting;
+      scaleText.setAttribute('fill', '#555');
+      caption.textContent = t.valCap2;
+      caption.className = 'caption';
+    } else if (p < 0.42) {
+      scaleText.textContent = t.scaleOpen;
+      scaleText.setAttribute('fill', '#15803d');
+      caption.textContent = t.valCap3;
+      caption.className = 'caption';
+    } else if (p < 0.58) {
+      scaleText.textContent = t.scaleOpen;
+      scaleText.setAttribute('fill', '#15803d');
+      caption.textContent = t.valCap4;
+      caption.className = 'caption';
+    } else if (p < 0.72) {
+      scaleText.textContent = t.scaleWeighing;
+      scaleText.setAttribute('fill', '#2563eb');
+      caption.textContent = t.valCap5;
+      caption.className = 'caption';
+    } else {
+      scaleText.textContent = t.scaleDone;
+      scaleText.setAttribute('fill', '#15803d');
+      caption.textContent = t.valCap6;
+      caption.className = 'caption is-ok';
+    }
+  }
+
+  function renderInvalid(p) {
+    const t = TEXT[lang];
+    setCardStyle(false);
+
+    // 0.00 - 0.15: Arrive and stop
+    // 0.15 - 0.35: Scan invalid card
+    // 0.35 - 0.62: Stays Green (Deny), no blink
+    // 0.62 - 1.00: Hold on REJECTED, truck stays outside
+    let truckX = 72;
+    if (p < 0.13) truckX = lerp(16, 72, easeInOut(p / 0.13));
+    else truckX = 72;
+    truck.setAttribute('transform', `translate(${truckX.toFixed(1)}, 194)`);
+
+    animateCard(p, 0.15, 0.35);
+
+    // Always stays Green (Deny)
+    setLightOpen(false, false, false);
+
+    if (p >= 0.35) showLeftCallout('ok', t.invDenyL1, t.invDenyL2, 130);
+    else hideLeftCallout();
+
+    if (p >= 0.62) showRightCallout('ok', t.invResL1, t.invResL2);
+    else hideRightCallout();
+
+    if (p < 0.15) {
+      scaleText.textContent = t.scaleWaiting;
+      scaleText.setAttribute('fill', '#555');
+      caption.textContent = t.invCap1;
+      caption.className = 'caption';
+    } else if (p < 0.35) {
+      scaleText.textContent = t.scaleWaiting;
+      scaleText.setAttribute('fill', '#555');
+      caption.textContent = t.invCap2;
+      caption.className = 'caption';
+    } else if (p < 0.62) {
+      scaleText.textContent = t.scaleRejected;
+      scaleText.setAttribute('fill', '#b45309');
+      caption.textContent = t.invCap3;
+      caption.className = 'caption';
+    } else {
+      scaleText.textContent = t.scaleRejected;
+      scaleText.setAttribute('fill', '#15803d');
+      caption.textContent = t.invCap4;
+      caption.className = 'caption is-ok';
+    }
+  }
+
+  function render(p) {
+    if (mode === 'bug') renderBug(p);
+    else if (mode === 'valid') renderValid(p);
+    else renderInvalid(p);
+  }
+
+  function tick(now) {
+    if (lastTime === null) lastTime = now;
+    const dt = now - lastTime;
+    lastTime = now;
+
+    if (playing) {
+      progress += dt / DURATIONS[mode];
+      if (progress >= 1) progress = 0;
+      slider.value = Math.round(progress * 1000);
+      render(progress);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      mode = btn.dataset.mode;
+      tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+      progress = 0;
+      slider.value = 0;
+      playing = true;
+      lastTime = null;
+      playBtn.textContent = TEXT[lang].pause;
+      render(0);
+    });
+  });
+
+  playBtn.addEventListener('click', () => {
+    playing = !playing;
+    playBtn.textContent = playing ? TEXT[lang].pause : TEXT[lang].play;
+    if (playing) lastTime = null;
+  });
+
+  slider.addEventListener('input', () => {
+    playing = false;
+    playBtn.textContent = TEXT[lang].play;
+    progress = Number(slider.value) / 1000;
+    render(progress);
+  });
+
+  langBtn.addEventListener('click', () => {
+    lang = lang === 'zh' ? 'en' : 'zh';
+    applyStaticLanguage();
+    render(progress);
+  });
+
+  applyStaticLanguage();
+  render(0);
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>
